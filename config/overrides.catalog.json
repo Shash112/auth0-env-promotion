@@ -1,0 +1,27 @@
+{
+  "_comment": "GENERATED. Env-specific attributes and their DEV values. Set per-environment values in AWS with scripts/env_values.py put-override; unset keys fall back to the Dev value only if listed in environments/<env>/overrides.accept.",
+  "overrides": {
+    "auth0_client.rwa_app.allowed_logout_urls": [
+      "http://localhost:3000"
+    ],
+    "auth0_client.rwa_app.callbacks": [
+      "http://localhost:3000"
+    ],
+    "auth0_client.rwa_app.web_origins": [
+      "http://localhost:3000"
+    ],
+    "auth0_client.spa_app.allowed_logout_urls": [
+      "http://localhost:3000"
+    ],
+    "auth0_client.spa_app.callbacks": [
+      "http://localhost:3000"
+    ],
+    "auth0_client.spa_app.web_origins": [
+      "http://localhost:3000"
+    ],
+    "auth0_email_provider.email_provider.default_from_address": "test@test.com",
+    "auth0_event_stream.test_dev.webhook_configuration.webhook_endpoint": "https://shash.co.in/webhook",
+    "auth0_log_stream.custom_webhook_1.sink.http_endpoint": "https://shash.co.in/web1",
+    "auth0_phone_provider.twilio.configuration.default_from": "+18167544541"
+  }
+}

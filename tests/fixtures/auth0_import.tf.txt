@@ -1,0 +1,16 @@
+import {
+  to = auth0_client.web_app
+  id = "AbCdEfGhIjKlMnOp12345"
+}
+import {
+  to = auth0_connection.google
+  id = "con_1234567890abcdef"
+}
+import {
+  to = auth0_action.hello
+  id = "11111111-2222-3333-4444-555555555555"
+}
+import {
+  to = auth0_resource_server.api
+  id = "6543210fedcba9876543210f"
+}

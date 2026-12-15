@@ -1,0 +1,109 @@
+name: export-from-source
+
+# Re-export the SOURCE tenant (dev) and open a PR with the resulting config changes.
+# Merging that PR rolls the change through sit, pre and prod (deploy.yml).
+#
+# GitHub stores no secrets. The job assumes role auth0-terraform-<source>-export through OIDC and reads
+# the source tenant's credentials from AWS (auth0/<source>/m2m, /auth0/<source>/domain).
+# The raw export is also saved to S3 (exports/<source>/<timestamp>-<sha>/) as an audit trail.
+# Optional repo secret EXPORT_PR_TOKEN: a PAT/GitHub App token. Without it the PR is created with
+# GITHUB_TOKEN, and GitHub does not run ci.yml on such PRs.
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_env:
+        description: Source environment name
+        required: false
+        default: ""
+  schedule:
+    - cron: "43 4 * * 1"
+
+permissions:
+  contents: read
+
+env:
+  AUTH0_CLI_VERSION: "1.40.0"
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+      id-token: write
+    env:
+      SRC: ${{ inputs.source_env || vars.SOURCE_ENV || 'dev' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: "1.17.3"
+          terraform_wrapper: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/auth0-terraform-${{ env.SRC }}-export
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Install Auth0 CLI (checksum verified)
+        run: |
+          v="$AUTH0_CLI_VERSION"
+          f="auth0-cli_${v}_Linux_x86_64.tar.gz"
+          base="https://github.com/auth0/auth0-cli/releases/download/v${v}"
+          curl -fsSL -o "$RUNNER_TEMP/$f" "$base/$f"
+          curl -fsSL -o "$RUNNER_TEMP/checksums.txt" "$base/checksums.txt"
+          (cd "$RUNNER_TEMP" && grep " $f\$" checksums.txt | sha256sum -c -)
+          tar -xzf "$RUNNER_TEMP/$f" -C "$RUNNER_TEMP" auth0
+          sudo install "$RUNNER_TEMP/auth0" /usr/local/bin/auth0
+          auth0 --version
+
+      - name: Export and transform
+        run: python3 scripts/env_values.py exec "$SRC" --creds-only -- ./scripts/export.sh "$SRC"
+
+      - name: Save export snapshot to S3
+        run: |
+          bucket="$(sed -n 's/^bucket *= *"\(.*\)"/\1/p' environments/sit/backend.hcl)"
+          dest="s3://$bucket/exports/$SRC/$(date -u +%Y%m%dT%H%M%SZ)-${GITHUB_SHA::8}/"
+          aws s3 cp "exports/$SRC" "$dest" --recursive --exclude "*" --include "*.tf" --include "*.txt"
+          echo "Snapshot: $dest" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Result must be valid Terraform and pass tests
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false -input=false
+          terraform validate
+          python3 -m unittest discover -s tests
+
+      - name: Build PR body
+        run: |
+          {
+            echo "Automated re-export of the \`$SRC\` tenant."
+            echo
+            echo "**Review before merging** - merging deploys to sit, then pre and prod (each after manual approval)."
+            echo
+            echo "Items needing a human (new secrets/overrides to provide per environment, hostnames, etc.):"
+            echo '```'
+            cat "exports/$SRC/transform-report.txt" || true
+            echo '```'
+          } > "$RUNNER_TEMP/pr-body.md"
+
+      - uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          token: ${{ secrets.EXPORT_PR_TOKEN || github.token }}
+          branch: auto/export-${{ env.SRC }}
+          add-paths: |
+            modules/tenant_config
+            config
+          commit-message: "chore(auth0): re-export ${{ env.SRC }} tenant"
+          title: "chore(auth0): re-export ${{ env.SRC }} tenant"
+          body-path: ${{ runner.temp }}/pr-body.md
+          delete-branch: true

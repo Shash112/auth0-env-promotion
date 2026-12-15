@@ -1,0 +1,77 @@
+# __generated__ by Terraform
+# Please review these resources and move them into your main configuration files.
+
+# __generated__ by Terraform from "AbCdEfGhIjKlMnOp12345"
+resource "auth0_client" "web_app" {
+  client_id                     = "AbCdEfGhIjKlMnOp12345"
+  name                          = "Web App"
+  app_type                      = "regular_web"
+  callbacks                     = ["https://src-tenant.us.auth0.com/callback", "http://localhost:3000/cb"]
+  allowed_logout_urls           = [
+    "http://localhost:3000",
+    "https://app.example.com",
+  ]
+  grant_types                   = ["authorization_code"]
+  jwt_configuration {
+    alg                 = "RS256"
+    lifetime_in_seconds = 36000
+  }
+}
+
+# __generated__ by Terraform from "con_1234567890abcdef"
+resource "auth0_connection" "google" {
+  name     = "google-oauth2"
+  strategy = "google-oauth2"
+  options {
+    client_id     = "dev-google-id" # not sensitive
+    client_secret = null # sensitive
+    scopes        = ["email", "profile"]
+  }
+}
+
+resource "auth0_connection_clients" "google" {
+  connection_id   = "con_1234567890abcdef"
+  enabled_clients = ["AbCdEfGhIjKlMnOp12345"]
+}
+
+resource "auth0_client_grant" "g" {
+  client_id = "AbCdEfGhIjKlMnOp12345"
+  audience  = "https://api.example.com"
+  scopes    = ["read:things"]
+}
+
+resource "auth0_resource_server" "api" {
+  identifier = "https://api.example.com"
+  name       = "Things API"
+}
+
+resource "auth0_action" "hello" {
+  name = "hello"
+  code = <<-EOT
+    exports.onExecutePostLogin = async (event, api) => {
+      if (event.tenant.id == "x") { api.access.deny("no"); }
+      const u = `$${event.user.email}`;
+    };
+  EOT
+  supported_triggers {
+    id      = "post-login"
+    version = "v3"
+  }
+  secrets {
+    name  = "API_KEY"
+    value = null # sensitive
+  }
+  secrets {
+    name  = "OTHER"
+    value = null # sensitive
+  }
+}
+
+resource "auth0_email_provider" "e" {
+  name                 = "smtp"
+  default_from_address = "no-reply@dev.example.com"
+  credentials {
+    smtp_host = "smtp.example.com"
+    smtp_pass = null # sensitive
+  }
+}

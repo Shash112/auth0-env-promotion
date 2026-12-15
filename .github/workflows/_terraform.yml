@@ -1,0 +1,168 @@
+name: terraform (reusable)
+
+# Plan or apply ONE environment (sit | pre | prod). Called by ci.yml, deploy.yml, drift.yml.
+#
+# GitHub stores NO secrets. Jobs assume an AWS role through OIDC and scripts/env_values.py
+# fetches the environment's Auth0 credentials, tenant secrets, overrides and domain from AWS.
+#
+#   mode=plan   no GitHub environment; role auth0-terraform-<env>-plan
+#   mode=apply  GitHub environment "<env>" (reviewers / branch rules for pre and prod);
+#               role auth0-terraform-<env>-apply, whose trust only allows that environment.
+#
+# Apply never uses a stored plan file (plans embed secret values). It re-plans and only
+# proceeds if the new plan's hash equals the hash of the plan a human reviewed.
+#
+# Callers must grant: contents: read, id-token: write, pull-requests: write.
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: Target environment (directory under environments/)
+        required: true
+        type: string
+      mode:
+        description: plan | apply
+        required: true
+        type: string
+      expected_hash:
+        description: Hash from the reviewed plan (required for mode=apply)
+        required: false
+        type: string
+        default: ""
+      allow_destroy:
+        description: Permit resource deletions (policy otherwise blocks them)
+        required: false
+        type: boolean
+        default: false
+    outputs:
+      has_changes:
+        value: ${{ jobs.run.outputs.has_changes }}
+      plan_hash:
+        value: ${{ jobs.run.outputs.plan_hash }}
+
+permissions: {}
+
+env:
+  TF_VERSION: "1.17.3"
+
+jobs:
+  run:
+    name: ${{ inputs.mode }} ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: ${{ inputs.mode == 'apply' && inputs.environment || '' }}
+    concurrency:
+      group: ${{ inputs.mode == 'apply' && format('auth0-apply-{0}', inputs.environment) || format('auth0-plan-{0}-{1}', inputs.environment, github.run_id) }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    outputs:
+      has_changes: ${{ steps.plan.outputs.has_changes }}
+      plan_hash: ${{ steps.hash.outputs.plan_hash }}
+    env:
+      ENV: ${{ inputs.environment }}
+      CREDS: ${{ inputs.mode == 'apply' && 'm2m' || 'm2m-plan' }}
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "0"
+      ALLOW_DESTROY: ${{ inputs.allow_destroy }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/auth0-terraform-${{ inputs.environment }}-${{ inputs.mode }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Init (per-environment state)
+        run: make init ENV="$ENV"
+
+      - name: Validate
+        run: terraform validate
+
+      - name: Check this environment has every secret and override it needs
+        id: gaps
+        run: python3 scripts/env_values.py check "$ENV" --report "$RUNNER_TEMP/gaps.md"
+
+      - name: Plan
+        id: plan
+        run: |
+          set +e
+          python3 scripts/env_values.py exec "$ENV" --creds "$CREDS" -- \
+            terraform plan -lock-timeout=10m -out=tfplan -detailed-exitcode
+          code=$?
+          set -e
+          if [ "$code" -eq 1 ]; then exit 1; fi
+          echo "has_changes=$([ "$code" -eq 2 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Summarise, hash and enforce policy
+        id: hash
+        run: |
+          terraform show -json tfplan > "$RUNNER_TEMP/plan.json"
+          python3 scripts/plan_tools.py summary "$RUNNER_TEMP/plan.json" > "$RUNNER_TEMP/summary.md"
+          {
+            echo "### Auth0 plan: \`$ENV\` (${{ inputs.mode }})"
+            cat "$RUNNER_TEMP/gaps.md" "$RUNNER_TEMP/summary.md"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "plan_hash=$(python3 scripts/plan_tools.py hash "$RUNNER_TEMP/plan.json")" >> "$GITHUB_OUTPUT"
+          python3 scripts/plan_tools.py policy "$RUNNER_TEMP/plan.json" --env "$ENV"
+
+      - name: Comment plan on PR
+        if: always() && github.event_name == 'pull_request' && inputs.mode == 'plan'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          GAPS_FILE: ${{ runner.temp }}/gaps.md
+          SUMMARY_FILE: ${{ runner.temp }}/summary.md
+        with:
+          script: |
+            const fs = require('fs');
+            const read = f => fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
+            const marker = `<!-- auth0-plan:${process.env.ENV} -->`;
+            let body = `${marker}\n### Auth0 against \`${process.env.ENV}\`\n${read(process.env.GAPS_FILE)}\n${read(process.env.SUMMARY_FILE)}`;
+            if (body.length > 60000) body = body.slice(0, 60000) + '\n…truncated';
+            const {owner, repo} = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, {owner, repo, issue_number});
+            const existing = comments.find(c => c.body && c.body.startsWith(marker));
+            if (existing) await github.rest.issues.updateComment({owner, repo, comment_id: existing.id, body});
+            else await github.rest.issues.createComment({owner, repo, issue_number, body});
+
+      - name: Verify plan matches the reviewed plan
+        if: inputs.mode == 'apply'
+        env:
+          EXPECTED: ${{ inputs.expected_hash }}
+          ACTUAL: ${{ steps.hash.outputs.plan_hash }}
+        run: |
+          if [ -z "$EXPECTED" ] || [ "$EXPECTED" != "$ACTUAL" ]; then
+            echo "::error::The plan changed since it was reviewed (or no reviewed hash was given). Nothing was applied; re-run the workflow."
+            exit 1
+          fi
+
+      - name: Apply
+        if: inputs.mode == 'apply'
+        run: |
+          python3 scripts/env_values.py exec "$ENV" --creds "$CREDS" -- \
+            terraform apply -input=false -lock-timeout=10m tfplan
+
+      - name: Record outputs
+        if: inputs.mode == 'apply'
+        run: |
+          {
+            echo "### Applied to \`$ENV\`. Tenant-specific IDs (repoint apps to these):"
+            echo '```json'
+            terraform output -json client_ids
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

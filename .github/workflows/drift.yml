@@ -1,0 +1,71 @@
+name: drift
+
+# Daily: does each target tenant still match git? Opens (or updates) one issue if not.
+# A non-empty plan on main means someone changed the tenant by hand, or a deploy is pending.
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sit:
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    uses: ./.github/workflows/_terraform.yml
+    with:
+      environment: sit
+      mode: plan
+
+  pre:
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    uses: ./.github/workflows/_terraform.yml
+    with:
+      environment: pre
+      mode: plan
+
+  prod:
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    uses: ./.github/workflows/_terraform.yml
+    with:
+      environment: prod
+      mode: plan
+
+  report:
+    needs: [sit, pre, prod]
+    if: needs.sit.outputs.has_changes == 'true' || needs.pre.outputs.has_changes == 'true' || needs.prod.outputs.has_changes == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          SIT: ${{ needs.sit.outputs.has_changes }}
+          PRE: ${{ needs.pre.outputs.has_changes }}
+          PROD: ${{ needs.prod.outputs.has_changes }}
+        with:
+          script: |
+            const drifted = [];
+            if (process.env.SIT === 'true') drifted.push('sit');
+            if (process.env.PRE === 'true') drifted.push('pre');
+            if (process.env.PROD === 'true') drifted.push('prod');
+            const title = 'Auth0 drift detected';
+            const body = `Tenant(s) differ from \`main\`: **${drifted.join(', ')}**.\n\n` +
+              `Run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}\n\n` +
+              `Either someone edited the tenant manually (revert it, or fold the change into dev and re-export) ` +
+              `or a deployment is pending.`;
+            const {owner, repo} = context.repo;
+            const open = await github.paginate(github.rest.issues.listForRepo, {owner, repo, state: 'open', labels: 'auth0-drift'});
+            if (open.length) await github.rest.issues.createComment({owner, repo, issue_number: open[0].number, body});
+            else await github.rest.issues.create({owner, repo, title, body, labels: ['auth0-drift']});

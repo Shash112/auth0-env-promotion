@@ -1,0 +1,51 @@
+name: adopt-existing-resources
+
+# A fresh Auth0 tenant already contains default resources (e.g. the
+# Username-Password-Authentication connection, "Default App"). Run this once per new
+# target tenant BEFORE its first deploy: it opens a PR adding environments/<env>/imports.tf
+# so Terraform adopts those resources instead of failing or duplicating them.
+# Credentials come from AWS (role auth0-terraform-<env>-plan); GitHub stores no secrets.
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment (sit, pre or prod)
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  adopt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+      id-token: write
+    env:
+      ENV: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/auth0-terraform-${{ inputs.environment }}-plan
+          aws-region: ${{ vars.AWS_REGION }}
+      - run: python3 scripts/env_values.py exec "$ENV" --creds m2m-plan --creds-only -- python3 scripts/adopt.py --env "$ENV"
+      - uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          token: ${{ secrets.EXPORT_PR_TOKEN || github.token }}
+          branch: auto/adopt-${{ env.ENV }}
+          add-paths: environments/${{ env.ENV }}/imports.tf
+          commit-message: "chore(auth0): adopt existing ${{ env.ENV }} resources"
+          title: "chore(auth0): adopt existing ${{ env.ENV }} resources"
+          body: |
+            Import blocks for resources that already exist in the `${{ env.ENV }}` tenant and match the config by name.
+            Review the list, then merge before the first deploy to this environment.
+          delete-branch: true

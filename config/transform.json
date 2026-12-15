@@ -1,0 +1,156 @@
+{
+  "_comment": "Project-level knobs for scripts/transform.py. skip_types: never promoted (client secrets are tenant-generated). skip_names: platform/tooling objects that must not be promoted (fnmatch on name/identifier). Edit per client project, then re-run the export/transform.",
+  "skip_types": [
+    "auth0_client_credentials"
+  ],
+  "ref_attrs": {},
+  "env_attrs": {
+    "auth0_client": [
+      "callbacks",
+      "allowed_logout_urls",
+      "allowed_origins",
+      "web_origins",
+      "initiate_login_uri",
+      "oidc_backchannel_logout_urls"
+    ],
+    "auth0_tenant": [
+      "allowed_logout_urls",
+      "default_redirection_uri",
+      "support_email",
+      "support_url",
+      "friendly_name",
+      "picture_url"
+    ],
+    "auth0_custom_domain": [
+      "domain"
+    ],
+    "auth0_email_provider": [
+      "default_from_address"
+    ],
+    "auth0_branding": [
+      "logo_url",
+      "favicon_url"
+    ],
+    "auth0_log_stream": [
+      "sink.http_endpoint",
+      "sink.splunk_domain",
+      "sink.splunk_port",
+      "sink.sumo_source_address",
+      "sink.datadog_region",
+      "sink.aws_account_id",
+      "sink.aws_region",
+      "sink.azure_subscription_id",
+      "sink.azure_resource_group",
+      "sink.azure_region"
+    ],
+    "auth0_connection": [
+      "options.client_id",
+      "options.domain",
+      "options.tenant_domain",
+      "options.issuer",
+      "options.authorization_endpoint",
+      "options.token_endpoint",
+      "options.jwks_uri",
+      "options.userinfo_endpoint",
+      "options.sign_in_endpoint"
+    ],
+    "auth0_phone_provider": [
+      "configuration.default_from",
+      "configuration.mssid"
+    ],
+    "auth0_event_stream": [
+      "webhook_configuration.webhook_endpoint",
+      "eventbridge_configuration.aws_account_id",
+      "eventbridge_configuration.aws_region"
+    ]
+  },
+  "skip_names": {
+    "auth0_client": [
+      "Management Client*",
+      "*Auth0 Dashboard*",
+      "Demo Platform Management",
+      "terraform-export"
+    ],
+    "auth0_resource_server": [
+      "https://*/api/v2/"
+    ],
+    "auth0_resource_server_scopes": [
+      "https://*/api/v2/"
+    ],
+    "auth0_log_stream": [
+      "Okta Demo Engineering Logstream"
+    ]
+  },
+  "ignore_hosts": [
+    "cdn.auth0.com"
+  ],
+  "secrets_not_applicable": [
+    "_comment_REVIEW_THIS_LIST: patterns 'resource.address:attribute.path' for secret fields the exporter emits as null but that do NOT apply to this project (the exporter lists every possible secret field of a resource). Matching fields are removed from the generated code; each is logged as NOT-APPLICABLE in exports/<env>/transform-report.txt. Remove a pattern if you do use that integration.",
+    "auth0_connection.*:options.twilio_token",
+    "auth0_connection.*:options.configuration",
+    "auth0_connection.username_password_authentication:options.client_secret",
+    "auth0_connection.test_conn:options.client_secret",
+    "auth0_attack_protection.*:captcha.*",
+    "auth0_guardian.*:duo.secret_key",
+    "auth0_email_provider.*:credentials.access_key_id",
+    "auth0_email_provider.*:credentials.secret_access_key",
+    "auth0_email_provider.*:credentials.azure_cs_connection_string",
+    "auth0_email_provider.*:credentials.ms365_*",
+    "auth0_email_provider.*:credentials.smtp_pass",
+    "auth0_log_stream.*:sink.datadog_api_key",
+    "auth0_log_stream.*:sink.mixpanel_service_account_password",
+    "auth0_log_stream.*:sink.segment_write_key",
+    "auth0_log_stream.*:sink.splunk_token"
+  ],
+  "omit_attrs": [
+    {
+      "match": "auth0_client_grant.*:authorization_details_types",
+      "when": [
+        "[]"
+      ]
+    },
+    {
+      "match": "auth0_resource_server.*:consent_policy",
+      "when": [
+        "\"null\""
+      ]
+    },
+    {
+      "match": "auth0_resource_server.*:allow_online_access",
+      "when": [
+        "false"
+      ]
+    },
+    {
+      "match": "auth0_resource_server.*:allow_online_access_with_ephemeral_sessions",
+      "when": [
+        "false"
+      ]
+    }
+  ],
+  "omit_default_blocks": [
+    "auth0_resource_server.*:authorization_details",
+    "auth0_resource_server.*:proof_of_possession",
+    "auth0_resource_server.*:token_encryption"
+  ],
+  "skip_unless_has": {
+    "auth0_prompt_screen_partial": [
+      "insertion_points"
+    ]
+  },
+  "depends_on": {
+    "auth0_prompt_screen_partial": [
+      "auth0_branding.branding"
+    ]
+  },
+  "secret_value_patterns": [
+    "\"AC[0-9a-f]{32}\"",
+    "\"SK[0-9a-f]{32}\"",
+    "\"AKIA[0-9A-Z]{16}\"",
+    "\"SG\\\\.[A-Za-z0-9_-]{16,}\\\\.[A-Za-z0-9_-]{16,}\"",
+    "\"gh[pousr]_[A-Za-z0-9]{20,}\"",
+    "\"github_pat_[A-Za-z0-9_]{20,}\"",
+    "\"xox[abprs]-[A-Za-z0-9-]{10,}\"",
+    "\"sk_(live|test)_[A-Za-z0-9]{16,}\""
+  ]
+}

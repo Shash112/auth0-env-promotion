@@ -1,0 +1,113 @@
+name: deploy
+
+# main -> sit (automatic) -> pre (manual approval) -> prod (manual approval).
+# The same commit moves through every stage; a stage starts only if the previous one succeeded
+# (or had nothing to change). Approvals are the required reviewers on the GitHub environments
+# "pre" and "prod" (see scripts/gh_setup.sh). GitHub holds no secrets: AWS holds them.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "*.tf"
+      - "modules/**"
+      - "environments/**"
+      - "config/**"
+      - ".github/workflows/deploy.yml"
+      - ".github/workflows/_terraform.yml"
+  workflow_dispatch:
+    inputs:
+      allow_destroy:
+        description: Permit resource deletions (blocked by policy otherwise)
+        type: boolean
+        default: false
+
+# One deployment at a time; later pushes queue instead of cancelling a running apply.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  sit-plan:
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    uses: ./.github/workflows/_terraform.yml
+    with:
+      environment: sit
+      mode: plan
+      allow_destroy: ${{ inputs.allow_destroy == true }}
+
+  sit-apply:
+    needs: sit-plan
+    if: needs.sit-plan.outputs.has_changes == 'true'
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    uses: ./.github/workflows/_terraform.yml
+    with:
+      environment: sit
+      mode: apply
+      expected_hash: ${{ needs.sit-plan.outputs.plan_hash }}
+      allow_destroy: ${{ inputs.allow_destroy == true }}
+
+  pre-plan:
+    needs: [sit-plan, sit-apply]
+    if: ${{ always() && needs.sit-plan.result == 'success' && (needs.sit-apply.result == 'success' || needs.sit-apply.result == 'skipped') }}
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    uses: ./.github/workflows/_terraform.yml
+    with:
+      environment: pre
+      mode: plan
+      allow_destroy: ${{ inputs.allow_destroy == true }}
+
+  # Waits for reviewer approval configured on the "pre" GitHub environment.
+  pre-apply:
+    needs: pre-plan
+    if: needs.pre-plan.outputs.has_changes == 'true'
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    uses: ./.github/workflows/_terraform.yml
+    with:
+      environment: pre
+      mode: apply
+      expected_hash: ${{ needs.pre-plan.outputs.plan_hash }}
+      allow_destroy: ${{ inputs.allow_destroy == true }}
+
+  prod-plan:
+    needs: [pre-plan, pre-apply]
+    if: ${{ always() && needs.pre-plan.result == 'success' && (needs.pre-apply.result == 'success' || needs.pre-apply.result == 'skipped') }}
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    uses: ./.github/workflows/_terraform.yml
+    with:
+      environment: prod
+      mode: plan
+      allow_destroy: ${{ inputs.allow_destroy == true }}
+
+  # Waits for reviewer approval configured on the "prod" GitHub environment.
+  prod-apply:
+    needs: prod-plan
+    if: needs.prod-plan.outputs.has_changes == 'true'
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    uses: ./.github/workflows/_terraform.yml
+    with:
+      environment: prod
+      mode: apply
+      expected_hash: ${{ needs.prod-plan.outputs.plan_hash }}
+      allow_destroy: ${{ inputs.allow_destroy == true }}

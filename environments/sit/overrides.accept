@@ -1,0 +1,4 @@
+# One override key per line that intentionally KEEPS the Dev value in this environment
+# (all keys: config/overrides.catalog.json). Every other key must be set in AWS SSM
+# under /auth0/<env>/overrides, otherwise pre/prod pipelines fail.
+# Reviewed in PRs on purpose: this is what stops Dev URLs from reaching Pre/Prod unnoticed.

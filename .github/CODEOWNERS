@@ -1,0 +1,6 @@
+# Replace with your team handles. Protects the pipeline, policy and prod config.
+/.github/            @CHANGE-ME/platform-team
+/config/policy.json  @CHANGE-ME/platform-team
+/environments/pre/   @CHANGE-ME/platform-team
+/environments/prod/  @CHANGE-ME/platform-team
+/scripts/            @CHANGE-ME/platform-team

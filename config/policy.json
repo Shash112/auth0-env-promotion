@@ -1,0 +1,11 @@
+{
+  "_comment": "Enforced by scripts/plan_tools.py (plans) and scripts/env_values.py (value gaps).",
+  "block_destroy_envs": ["sit", "pre", "prod"],
+  "strict_envs": ["pre", "prod"],
+  "forbidden_patterns": {
+    "pre": ["localhost", "127.0.0.1", ".ngrok", "http://0.0.0.0"],
+    "prod": ["localhost", "127.0.0.1", ".ngrok", "http://0.0.0.0"]
+  },
+  "forbidden_patterns_note": "Add your DEV tenant domain to the pre/prod lists so source-tenant URLs can never reach them.",
+  "ignore_addresses": []
+}

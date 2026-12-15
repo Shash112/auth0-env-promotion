@@ -1,0 +1,17 @@
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+tfplan
+*.tfplan
+plan.json
+env_imports.tf
+secrets.auto.tfvars
+*.secret.tfvars
+*secrets*.json
+!config/secrets.catalog.json
+# raw exports contain tenant data and a pinned terraform binary
+exports/*
+!exports/.gitkeep
+.DS_Store
+__pycache__/
