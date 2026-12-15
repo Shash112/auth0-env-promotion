@@ -14,6 +14,12 @@ variable "github_repo" {
   default     = ""
 }
 
+variable "github_sub_prefix" {
+  description = "OIDC subject prefix. Empty = classic repo:owner/repo."
+  type        = string
+  default     = ""
+}
+
 variable "target_environments" {
   description = "Environments the pipeline deploys to, in promotion order."
   type        = list(string)
@@ -35,21 +41,22 @@ locals {
   oidc_enabled = var.github_repo != ""
   repo         = var.github_repo
 
+  sub_prefix   = var.github_sub_prefix != "" ? var.github_sub_prefix : "repo:${var.github_repo}"
   roles = local.oidc_enabled ? merge(
     { for e in var.target_environments : "${e}-plan" => {
       env  = e
       kind = "plan"
-      subs = ["repo:${local.repo}:pull_request", "repo:${local.repo}:ref:refs/heads/main"]
+      subs = ["${local.sub_prefix}:pull_request", "${local.sub_prefix}:ref:refs/heads/main"]
     } },
     { for e in var.target_environments : "${e}-apply" => {
       env  = e
       kind = "apply"
-      subs = ["repo:${local.repo}:environment:${e}"]
+      subs = ["${local.sub_prefix}:environment:${e}"]
     } },
     { "${var.source_environment}-export" = {
       env  = var.source_environment
       kind = "export"
-      subs = ["repo:${local.repo}:ref:refs/heads/main"]
+      subs = ["${local.sub_prefix}:ref:refs/heads/main"]
     } },
   ) : {}
 }
