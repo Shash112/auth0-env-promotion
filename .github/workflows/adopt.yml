@@ -38,7 +38,7 @@ jobs:
           role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/auth0-terraform-${{ inputs.environment }}-plan
           aws-region: ${{ vars.AWS_REGION }}
       - run: python3 scripts/env_values.py exec "$ENV" --creds m2m-plan --creds-only -- python3 scripts/adopt.py --env "$ENV"
-      - uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+      - uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
         with:
           token: ${{ secrets.EXPORT_PR_TOKEN || github.token }}
           branch: auto/adopt-${{ env.ENV }}
